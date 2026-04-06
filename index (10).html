@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Strike Pro</title>
+    <style>
+        /* पूर्ण स्क्रीन कव्हर करण्यासाठी CSS */
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #game-wrapper {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            max-width: 600px; /* मोठ्या स्क्रीनवर जास्त पसरू नये म्हणून */
+            background: #050505;
+            box-shadow: 0 0 50px rgba(0, 255, 255, 0.2);
+            display: flex;
+            flex-direction: column;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+            touch-action: none; /* मोबाईलवर स्क्रोलिंग थांबवण्यासाठी */
+        }
+
+        #header {
+            position: absolute;
+            top: 0;
+            width: 100%;
+            text-align: center;
+            padding: 15px 0;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        h1 {
+            color: #00ffff;
+            margin: 0;
+            font-size: clamp(1.5rem, 8vw, 2.5rem); /* Responsive Text */
+            text-shadow: 0 0 10px #00ffff, 0 0 20px #00ffff;
+            letter-spacing: 5px;
+        }
+
+        #score-board {
+            color: #fff;
+            font-size: 1.2rem;
+            margin-top: 5px;
+            font-weight: bold;
+        }
+
+        #overlay {
+            position: absolute;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+            color: #fff;
+            text-align: center;
+            padding: 20px;
+        }
+
+        button {
+            background: transparent;
+            color: #ff00ff;
+            border: 3px solid #ff00ff;
+            padding: 15px 40px;
+            font-size: 1.5rem;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 0 15px #ff00ff;
+            transition: 0.3s;
+            margin-top: 20px;
+        }
+
+        button:active {
+            transform: scale(0.9);
+            background: #ff00ff;
+            color: #000;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-wrapper">
+        <div id="header">
+            <h1>NEON STRIKE</h1>
+            <div id="score-board">SCORE: 0</div>
+        </div>
+
+        <div id="overlay">
+            <h2 id="msg-title" style="color: #00ffff;">READY?</h2>
+            <p>Dodge the Pink Squares!</p>
+            <button onclick="initGame()">PLAY NOW</button>
+        </div>
+
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreBoard = document.getElementById('score-board');
+        const overlay = document.getElementById('overlay');
+        const msgTitle = document.getElementById('msg-title');
+
+        let width, height, player, obstacles, score, gameActive, speed;
+        
+        // Audio Context setup
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+        function resize() {
+            width = canvas.clientWidth;
+            height = canvas.clientHeight;
+            canvas.width = width;
+            canvas.height = height;
+            
+            if(player) {
+                player.y = height - 80;
+                player.radius = width * 0.05; // खेळाडूचा आकार स्क्रीननुसार बदलेल
+            }
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        function createSound(freq, type, duration, vol) {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        function initGame() {
+            audioCtx.resume();
+            score = 0;
+            speed = 5;
+            obstacles = [];
+            gameActive = true;
+            player = { x: width / 2, y: height - 80, radius: width * 0.05 };
+            
+            scoreBoard.innerText = "SCORE: 0";
+            overlay.style.display = 'none';
+            
+            createSound(523.25, 'sawtooth', 0.5, 0.3); // Start Sound
+            animate();
+        }
+
+        // Controls (Mouse & Touch)
+        const moveHandler = (e) => {
+            if (!gameActive) return;
+            let clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            let rect = canvas.getBoundingClientRect();
+            let rootX = clientX - rect.left;
+            player.x = Math.max(player.radius, Math.min(width - player.radius, rootX));
+        };
+
+        canvas.addEventListener('mousemove', moveHandler);
+        canvas.addEventListener('touchmove', (e) => { 
+            moveHandler(e); 
+            e.preventDefault(); 
+        }, { passive: false });
+
+        function spawnObstacle() {
+            let size = Math.random() * (width * 0.15) + (width * 0.08);
+            obstacles.push({
+                x: Math.random() * (width - size),
+                y: -size,
+                w: size,
+                h: size
+            });
+        }
+
+        function animate() {
+            if (!gameActive) return;
+
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, width, height);
+
+            // Draw Player
+            ctx.shadowBlur = 20;
+            ctx.shadowColor = '#00ffff';
+            ctx.fillStyle = '#00ffff';
+            ctx.beginPath();
+            ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Handle Obstacles
+            if (Math.random() < 0.03) spawnObstacle();
+
+            ctx.shadowColor = '#ff00ff';
+            ctx.fillStyle = '#ff00ff';
+
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                let o = obstacles[i];
+                o.y += speed;
+
+                ctx.fillRect(o.x, o.y, o.w, o.h);
+
+                // Collision Logic
+                if (
+                    player.x + player.radius > o.x &&
+                    player.x - player.radius < o.x + o.w &&
+                    player.y + player.radius > o.y &&
+                    player.y - player.radius < o.y + o.h
+                ) {
+                    endGame();
+                }
+
+                // Score & Remove
+                if (o.y > height) {
+                    obstacles.splice(i, 1);
+                    score++;
+                    scoreBoard.innerText = "SCORE: " + score;
+                    if(score % 10 === 0) {
+                        speed += 0.8;
+                        createSound(880, 'sine', 0.1, 0.2);
+                    }
+                }
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        function endGame() {
+            gameActive = false;
+            createSound(100, 'square', 0.8, 0.5); // Crash Sound
+            msgTitle.innerText = "CRASHED!";
+            msgTitle.style.color = "#ff00ff";
+            overlay.style.display = 'flex';
+            document.querySelector('button').innerText = "RESTART";
+        }
+    </script>
+</body>
+</html>
